@@ -35,16 +35,19 @@
 | **Contour & Spotlight Shaders** | Android 13+ GPU shaders (software fallback on older versions) |
 | **O-Haptics** | OPPO / OnePlus devices with OPlus linear motor (optional, off by default) |
 
-### Combine with GboardWu voice typing
+### ColorOS + Rambler voice and waveform fusion
 
-Morphe Manager can apply patches from multiple sources to the same Gboard package. This source styles the keyboard but does **not** include GboardWu's voice-typing patch or supply a new dictation waveform.
+The blue Hex Dot Scope listening animation and rainbow processing bar in the example screenshots come from **Rambler Waveform Animation**, not this ColorOS patch or GboardWu alone. This repository remains the ColorOS styling source; install all three sources in **one** Morphe Expert-mode patching run:
 
-1. Add this repository and [`jasonwu1994/Gboard-patches`](https://github.com/jasonwu1994/Gboard-patches) as separate sources under **Sources → + → Remote**.
-2. Choose Gboard `18.8.3.1022711984-release-arm64-v8a` and enable **ColorOS 17 UI & Glass** and GboardWu's **Advanced Voice Typing** in the same patching run.
-3. Disable GboardWu's **Frosted Glass** and **Rounded Keyboard Panel** to avoid overlapping visuals. Enable at most one **Package Rename** patch; for a side-by-side non-root installation, the ColorOS one is on by default.
-4. In Gboard, enable the supported voice-typing mode and grant its microphone/voice-services permissions. Advanced Voice Typing may still depend on device, locale, Google services, and server availability; this patch does not bypass those requirements.
+1. Add [ColorOS 17](https://morphe.software/add-source?github=INDAR-Beurre/coloros17-gboard-voice-patches), [GboardWu](https://morphe.software/add-source?github=jasonwu1994/Gboard-patches), and [Rambler Enhancements](https://morphe.software/add-source?github=abotmaker/gboard-rambler-enhancements) under **Sources → + → Remote**.
+2. Turn on **Expert mode** in Morphe's settings. Patch Gboard `18.8.3.1022711984-release-arm64-v8a` (ARM64 XAPK recommended) with **ColorOS 17 UI & Glass**, GboardWu's **Advanced Voice Typing**, and **Rambler Waveform Animation** selected together. Do not patch separate APKs in succession.
+3. Disable GboardWu's **Frosted Glass** and **Rounded Keyboard Panel**. Select **only one Package Rename** patch (ColorOS Package Rename is on by default for side-by-side non-root installation); leave Rambler's **App Name & ID** off.
+4. In the patched keyboard's Gboard settings, choose **Voice typing → Dictation type → Rambler**, grant microphone access, then force-stop and restart the patched Gboard. GboardWu's Advanced Voice Typing defaults to its **Advanced** backend, not Rambler.
+5. Open **Rambler Enhancements → Waveform Animation** in the patched keyboard's settings. Choose **Hex Dot Scope** while listening and a processing effect such as **Flow**, then configure colors/glow for the look you want. If Rambler Enhancements says **Rambler is off**, tap **Turn on**.
 
-The ColorOS runtime leaves animated voice rings and unknown voice drawables to Gboard so it does not freeze or overwrite the native voice UI. Actual animation and cross-source compatibility require testing on a patched Gboard installation.
+If dictation still looks unchanged, confirm the patched keyboard rather than preinstalled Gboard is active, the patching result lists all three feature patches, and **Dictation type** is **Rambler**. Google services, supported language, server availability, and the device's voice payload can also limit Rambler. The ColorOS runtime leaves tagged voice rings and unknown voice drawables to Gboard.
+
+**Validation:** A local Morphe Desktop run with the published ColorOS v1.0.2, GboardWu, and Rambler Enhancements v4.0.0 bundles applied all three features and one Package Rename to the recommended Gboard target; patching, rebuilding, and signing succeeded with no failed patches. The combined keyboard and live waveform have **not** been verified on a responsive device. The previous emulator encountered system-app hangs and a patched-signature rejection; this build success is not a claim of working on-device dictation.
 
 ## Credits
 
