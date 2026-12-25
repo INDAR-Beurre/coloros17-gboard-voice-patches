@@ -24,6 +24,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -190,6 +191,7 @@ public final class ColorOs17KeyboardRuntime {
                 continue;
             }
             if (child.getBackground() != null
+                    && !RamblerCompat.isLiveAnimation(child.getBackground())
                     && !(child.getBackground() instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT)) {
                 child.setBackgroundColor(Color.TRANSPARENT);
             }
@@ -366,13 +368,16 @@ public final class ColorOs17KeyboardRuntime {
         if (state.vto != vto) {
             detachPreDraw(state);
             ViewTreeObserver.OnPreDrawListener preDraw = () -> {
+                state.awaitingBarLayout = false;
                 try {
                     if (!state.hiding) {
                         applyIfReady(inputView, state);
                     }
                 } catch (Throwable ignored) {
                 }
-                return true;
+                // Padding set here only counts after the next layout pass. Skip this one frame, or
+                // Rambler's bar would show inset first and then jump to the edges.
+                return !state.awaitingBarLayout;
             };
             ViewTreeObserver.OnGlobalLayoutListener globalLayout = () -> state.structureDirty = true;
             vto.addOnPreDrawListener(preDraw);
@@ -460,6 +465,15 @@ public final class ColorOs17KeyboardRuntime {
                         canaryStale = true;
                     }
                 }
+            }
+        }
+
+        if (!canaryStale && state.ramblerActive) {
+            // Gboard adds and removes the light bar without a layout pass.
+            View host = state.lightBarHost != null ? state.lightBarHost.get() : null;
+            View header = state.mainHeaderArea != null ? state.mainHeaderArea.get() : null;
+            if (host != RamblerCompat.findLightBarHost(header)) {
+                canaryStale = true;
             }
         }
 
@@ -843,7 +857,14 @@ public final class ColorOs17KeyboardRuntime {
         applyRootTopBreathingRoom(root, density, state);
         View headerArea = state.mainHeaderArea != null ? state.mainHeaderArea.get() : null;
         if (headerArea != null && headerArea.isAttachedToWindow()) {
+            updateRamblerState(headerArea, state);
             applyHeaderPadding(headerArea, cfg.sidePaddingDp, density, state);
+        } else {
+            clearRamblerState(state);
+        }
+        View ramblerConfirmSlot = state.ramblerConfirmSlot != null ? state.ramblerConfirmSlot.get() : null;
+        if (ramblerConfirmSlot != null) {
+            releaseToGboard(ramblerConfirmSlot, palette.primaryText, state);
         }
         applyBodySidePadding(state, cfg.sidePaddingDp, density);
 
@@ -856,7 +877,8 @@ public final class ColorOs17KeyboardRuntime {
         // 3. Clear duplicate stock backgrounds on outer SoftKeyView wrappers whose inner child is styled
         for (int i = 0, n = state.wrapperClearTargets.size(); i < n; i++) {
             View wrapper = state.wrapperClearTargets.get(i).get();
-            if (wrapper == null || !wrapper.isAttachedToWindow()) continue;
+            if (wrapper == null || !wrapper.isAttachedToWindow()
+                    || RamblerCompat.isInside(wrapper, ramblerConfirmSlot)) continue;
             clearRedundantBackground(wrapper, state);
         }
 
@@ -868,7 +890,8 @@ public final class ColorOs17KeyboardRuntime {
         for (int i = 0, n = state.targets.size(); i < n; i++) {
             TaggedTarget t = state.targets.get(i);
             View v = t.view.get();
-            if (v == null || !v.isAttachedToWindow()) continue;
+            if (v == null || !v.isAttachedToWindow()
+                    || RamblerCompat.isInside(v, ramblerConfirmSlot)) continue;
 
             switch (t.kind) {
                 case KIND_HIDE_DECOR:
@@ -1046,6 +1069,98 @@ public final class ColorOs17KeyboardRuntime {
         }
     }
 
+    private static void updateRamblerState(View header, SessionState state) {
+        View host = RamblerCompat.findLightBarHost(header);
+        boolean session = RamblerCompat.isSessionVisible(header);
+        state.ramblerActive = session || host != null;
+        state.lightBarHost = host != null ? new WeakReference<>(host) : null;
+        View confirm = session ? RamblerCompat.findConfirmSlot(header) : null;
+        state.ramblerConfirmSlot = confirm != null ? new WeakReference<>(confirm) : null;
+    }
+
+    private static void moveHeaderPaddingToHost(
+            View header, View host, Rect headerOriginal,
+            int left, int top, int right, int bottom, SessionState state) {
+        View padded = state.paddedHost != null ? state.paddedHost.get() : null;
+        if (padded != host) {
+            restoreHostPadding(state);
+            state.paddedHost = new WeakReference<>(host);
+            state.paddedHostOriginal = new Rect(host.getPaddingLeft(), host.getPaddingTop(),
+                    host.getPaddingRight(), host.getPaddingBottom());
+        }
+        Rect own = state.paddedHostOriginal;
+        boolean moved = setPaddingIfChanged(header, headerOriginal.left, headerOriginal.top,
+                headerOriginal.right, headerOriginal.bottom);
+        moved |= setPaddingIfChanged(host,
+                own.left + left - headerOriginal.left,
+                own.top + top - headerOriginal.top,
+                own.right + right - headerOriginal.right,
+                own.bottom + bottom - headerOriginal.bottom);
+        if (moved && header.isLayoutRequested()) state.awaitingBarLayout = true;
+    }
+
+    private static void restoreHostPadding(SessionState state) {
+        View host = state.paddedHost != null ? state.paddedHost.get() : null;
+        Rect own = state.paddedHostOriginal;
+        state.paddedHost = null;
+        state.paddedHostOriginal = null;
+        if (host != null && own != null) {
+            setPaddingIfChanged(host, own.left, own.top, own.right, own.bottom);
+        }
+    }
+
+    private static boolean setPaddingIfChanged(View view, int left, int top, int right, int bottom) {
+        if (view.getPaddingLeft() != left || view.getPaddingTop() != top
+                || view.getPaddingRight() != right || view.getPaddingBottom() != bottom) {
+            view.setPadding(left, top, right, bottom);
+            return true;
+        }
+        return false;
+    }
+
+    private static void clearRamblerState(SessionState state) {
+        restoreHostPadding(state);
+        state.ramblerActive = false;
+        state.lightBarHost = null;
+        state.ramblerConfirmSlot = null;
+    }
+
+    /** Puts Gboard's own drawables back on a button that was styled before Rambler took it over. */
+    private static void releaseToGboard(View view, int themeTint, SessionState state) {
+        Drawable background = view.getBackground();
+        if (background instanceof CouiGlassKeyDrawable glass) {
+            view.setBackground(glass.getOriginal());
+        } else if (background instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT
+                && state.replacedBackgrounds.get(view) != null) {
+            view.setBackground(state.replacedBackgrounds.get(view));
+        }
+        state.replacedBackgrounds.remove(view);
+        Drawable foreground = state.replacedForegrounds.remove(view);
+        if (foreground != null && view.getForeground() == null) {
+            view.setForeground(foreground);
+        }
+        if (view instanceof ImageView img) {
+            Drawable icon = state.replacedIconDrawables.remove(img);
+            boolean tinted = state.originalImageTints.containsKey(img);
+            ColorStateList tint = state.originalImageTints.remove(img);
+            if (img.getDrawable() instanceof CouiVectorIcons.CouiIconDrawable) {
+                img.setImageDrawable(icon);
+            }
+            if (tinted) {
+                img.clearColorFilter();
+                // Gboard reuses the mic's view for the check mark and may have tinted it already.
+                ColorStateList current = img.getImageTintList();
+                if (current == null || current.getDefaultColor() == themeTint) {
+                    img.setImageTintList(tint);
+                }
+            }
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                releaseToGboard(group.getChildAt(i), themeTint, state);
+            }
+        }
+    }
+
     private static void applyHeaderPadding(View header, int sidePaddingDp, float density, SessionState state) {
         if (!state.originalPaddings.containsKey(header)) {
             state.originalPaddings.put(header, new Rect(
@@ -1059,6 +1174,14 @@ public final class ColorOs17KeyboardRuntime {
         int desiredSide = Math.round(Math.max(7f, sidePaddingDp + 3f) * density);
         int padH = Math.max(orig.left, desiredSide);
         int padR = Math.max(orig.right, desiredSide);
+        View host = state.lightBarHost != null ? state.lightBarHost.get() : null;
+        if (host != null && host != header) {
+            // Rambler's bar is the host's background. Backgrounds paint under their own padding, so
+            // moving the spacing onto the host lets the bar reach the edges without moving buttons.
+            moveHeaderPaddingToHost(header, host, orig, padH, padTop, padR, padBot, state);
+            return;
+        }
+        restoreHostPadding(state);
         if (header.getPaddingTop() != padTop || header.getPaddingBottom() != padBot
                 || header.getPaddingLeft() != padH || header.getPaddingRight() != padR) {
             header.setPadding(padH, padTop, padR, padBot);
@@ -1216,7 +1339,8 @@ public final class ColorOs17KeyboardRuntime {
 
     private static void clearAllBackgroundAndForeground(View v, SessionState state) {
         Drawable bg = v.getBackground();
-        if (bg != null && !(bg instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT)) {
+        if (bg != null && !RamblerCompat.isLiveAnimation(bg)
+                && !(bg instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT)) {
             if (bg instanceof CouiGlassKeyDrawable glass) {
                 if (!state.replacedBackgrounds.containsKey(v)) {
                     state.replacedBackgrounds.put(v, glass.getOriginal());
@@ -1280,7 +1404,7 @@ public final class ColorOs17KeyboardRuntime {
 
     private static void clearRedundantBackground(View v, SessionState state) {
         Drawable bg = v.getBackground();
-        if (bg == null) return;
+        if (bg == null || RamblerCompat.isLiveAnimation(bg)) return;
         if (bg instanceof CouiGlassKeyDrawable || bg instanceof CouiActionKeyDrawable) return;
         if (bg instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT) return;
         if (!state.replacedBackgrounds.containsKey(v)) {
@@ -1301,7 +1425,7 @@ public final class ColorOs17KeyboardRuntime {
 
     private static void makeInnerSurfaceTransparent(View v, SessionState state) {
         Drawable bg = v.getBackground();
-        if (bg == null) return;
+        if (bg == null || RamblerCompat.isLiveAnimation(bg)) return;
         if (bg instanceof ColorDrawable cd && cd.getColor() == Color.TRANSPARENT) return;
         if (!state.originalSurfaceBackgrounds.containsKey(v)) {
             state.originalSurfaceBackgrounds.put(v, bg);
@@ -1322,7 +1446,8 @@ public final class ColorOs17KeyboardRuntime {
             float density,
             SessionState state) {
         Drawable current = view.getBackground();
-        if (view.getVisibility() != View.VISIBLE || view.getWidth() <= 0 || view.getHeight() <= 0) {
+        if (view.getVisibility() != View.VISIBLE || view.getWidth() <= 0 || view.getHeight() <= 0
+                || RamblerCompat.isLiveAnimation(current)) {
             return;
         }
         boolean isPrimaryKey = (role == CouiGlassKeyDrawable.ROLE_LETTER
@@ -2007,7 +2132,7 @@ public final class ColorOs17KeyboardRuntime {
             img.getLocationOnScreen(loc);
             int screenW = img.getResources().getDisplayMetrics().widthPixels;
             boolean isLeftSide = loc[0] > 0 && screenW > 0 && loc[0] < (screenW / 2);
-            if (isLeftSide || desc.contains("close") || desc.contains("cancel") || desc.contains("dismiss")) {
+            if (isLeftSide || (state.ramblerActive && RamblerCompat.isInLeftSlot(img)) || desc.contains("close") || desc.contains("cancel") || desc.contains("dismiss")) {
                 iconType = CouiVectorIcons.ICON_CLOSE;
                 sizeDp = 21f;
             } else if (isActiveVoiceMicButton(img, tag, desc)) {
@@ -2206,6 +2331,7 @@ public final class ColorOs17KeyboardRuntime {
             float density,
             SessionState state) {
         if (view == null || view.getVisibility() != View.VISIBLE) return;
+        if (state.ramblerConfirmSlot != null && state.ramblerConfirmSlot.get() == view) return;
         Object rawTag = view.getTag();
         String tag = rawTag instanceof String s ? s : "";
         if (tag.contains(".for-action-key")) return;
@@ -2254,17 +2380,20 @@ public final class ColorOs17KeyboardRuntime {
             state.originalTextColors.clear();
         }
         if (!state.originalImageTints.isEmpty()) {
-            for (Map.Entry<ImageView, ColorStateList> e : state.originalImageTints.entrySet()) {
+            Iterator<Map.Entry<ImageView, ColorStateList>> entries =
+                    state.originalImageTints.entrySet().iterator();
+            while (entries.hasNext()) {
+                Map.Entry<ImageView, ColorStateList> e = entries.next();
+                ImageView img = e.getKey();
+                // A swapped icon still needs its tint for when Gboard's own drawable comes back.
+                if (img.getDrawable() instanceof CouiVectorIcons.CouiIconDrawable) continue;
                 try {
-                    ImageView img = e.getKey();
-                    if (!(img.getDrawable() instanceof CouiVectorIcons.CouiIconDrawable)) {
-                        img.clearColorFilter();
-                        img.setImageTintList(e.getValue());
-                    }
+                    img.clearColorFilter();
+                    img.setImageTintList(e.getValue());
                 } catch (Throwable ignored) {
                 }
+                entries.remove();
             }
-            state.originalImageTints.clear();
         }
     }
 
@@ -2398,6 +2527,7 @@ public final class ColorOs17KeyboardRuntime {
     }
 
     private static void restoreAllVisuals(SessionState state) {
+        clearRamblerState(state);
         DampedSpringEngine.get().resetAll();
         removeBarLayoutListener(state);
         state.blurController.clearAll();
@@ -2413,6 +2543,7 @@ public final class ColorOs17KeyboardRuntime {
 
         for (Map.Entry<View, Drawable> e : state.originalSurfaceBackgrounds.entrySet()) {
             try {
+                if (RamblerCompat.isLiveAnimation(e.getKey().getBackground())) continue;
                 e.getKey().setBackground(e.getValue());
             } catch (Throwable ignored) {
             }
@@ -2421,6 +2552,7 @@ public final class ColorOs17KeyboardRuntime {
 
         for (Map.Entry<View, Drawable> e : state.replacedBackgrounds.entrySet()) {
             try {
+                if (RamblerCompat.isLiveAnimation(e.getKey().getBackground())) continue;
                 e.getKey().setBackground(e.getValue());
             } catch (Throwable ignored) {
             }
@@ -2569,6 +2701,12 @@ public final class ColorOs17KeyboardRuntime {
         WeakReference<TextView> letterCaseCanary;
 
         boolean structureDirty = true;
+        boolean ramblerActive;
+        boolean awaitingBarLayout;
+        WeakReference<View> lightBarHost;
+        WeakReference<View> ramblerConfirmSlot;
+        WeakReference<View> paddedHost;
+        Rect paddedHostOriginal;
         boolean hiding;
         boolean wasApplied;
         boolean appliedLettersUppercase;

@@ -17,10 +17,6 @@ internal object Constants {
                 version = "18.8.3.1022711984-release-arm64-v8a",
                 isExperimental = false,
             ),
-            AppTarget(
-                version = null,
-                isExperimental = true,
-            ),
         ),
     )
 }

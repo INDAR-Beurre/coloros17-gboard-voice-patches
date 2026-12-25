@@ -30,11 +30,8 @@ private const val MOTION_RUNTIME =
 private const val POPUP_RUNTIME =
     "Ldev/coloros17/gboard/extension/motion/ColorOs17PopupRuntime;"
 
-@Suppress("unused")
-val colorOs17UiPatch = patch(
-    name = "ColorOS 17 UI & Glass",
-    description = "Transforms Gboard with ColorOS 17 frosted glass backdrop blur, luminous top/bottom contour glow, dynamic wallpaper Monet Enter accent, 120fps spring key press & neighbor glow animations, minimal monochrome key popups, ColorOS icons & typography, full sub-panel glass theming, optional O-Haptics, and a live customization screen. Works standalone or stacked alongside jasonwu1994/Gboard-patches.",
-    default = true,
+internal val colorOs17UiPatch = patch(
+    description = "Transforms Gboard with ColorOS 17 frosted glass backdrop blur, luminous top/bottom contour glow, dynamic wallpaper Monet Enter accent, 120fps spring key press & neighbor glow animations, minimal monochrome key popups, ColorOS icons & typography, full sub-panel glass theming, optional O-Haptics, and a live customization screen.",
 ) {
     compatibleWith(Constants.COMPATIBILITY_GBOARD)
 

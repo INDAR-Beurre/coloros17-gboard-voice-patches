@@ -31,6 +31,7 @@ import android.widget.Toast;
 import dev.coloros17.gboard.extension.drawable.CouiGlassKeyDrawable;
 import dev.coloros17.gboard.extension.drawable.CouiVectorIcons;
 import dev.coloros17.gboard.extension.motion.OplusHaptics;
+import dev.coloros17.gboard.extension.offline.OfflineSettings;
 import dev.coloros17.gboard.extension.theme.ColorOs17Palette;
 import dev.coloros17.gboard.extension.theme.ColorOs17Prefs;
 import dev.coloros17.gboard.extension.theme.CouiTypefaceLoader;
@@ -41,6 +42,13 @@ import dev.coloros17.gboard.extension.theme.HctColorUtil;
  * floating glass header controls, Monet-tinted switches/sliders, and an inline keyboard test field.
  */
 public final class ColorOs17SettingsActivity extends Activity {
+    private OfflineSettings offlineSettings;
+
+    @Override
+    protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (offlineSettings != null) offlineSettings.onActivityResult(request, result, data);
+    }
     private static final int[] CUSTOM_SWATCHES = {
             0xFFFF2E93, // Rose Pink
             0xFF0080FF, // ColorOS Blue
@@ -198,6 +206,10 @@ public final class ColorOs17SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inputLp.bottomMargin = dp(8);
         contentColumn.addView(testInput, inputLp);
+
+        addSectionHeader("Offline Rambler");
+        offlineSettings = new OfflineSettings(this, addGroupCard(), uiDark,
+                uiDark ? 0xff9bc5ff : 0xff1854a3);
 
         // 1. Appearance & Mode
         addSectionHeader("Appearance");

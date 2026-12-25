@@ -11,3 +11,10 @@
 -keep class !kotlin.**,!kotlinx.**,** {
     *;
 }
+
+# GboardWu's FTP library references optional desktop-server integrations that Android lacks and
+# Gboard never reaches.
+-dontwarn org.springframework.**
+-dontwarn javax.security.sasl.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.slf4j.impl.**

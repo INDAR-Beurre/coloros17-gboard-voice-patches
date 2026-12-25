@@ -3,7 +3,7 @@ build/
 patches/build/
 extensions/**/build/
 local.properties
-tools/
+/tools/
 *.apk
 *.xapk
 *.apks
@@ -14,6 +14,9 @@ tools/
 *.jks
 *.png
 !assets/screenshots/*.png
+!patches/src/main/resources/**/*.png
+!extensions/extension/image-payload/*.png
 .idea/
 *.iml
 .DS_Store
+native/offline-rambler/build/

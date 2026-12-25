@@ -35,6 +35,7 @@ jobs:
           unzip -t "patches/build/libs/patches-$(grep -E '^version\s*=' gradle.properties | cut -d= -f2 | xargs).mpp"
           unzip -Z1 "patches/build/libs/patches-$(grep -E '^version\s*=' gradle.properties | cut -d= -f2 | xargs).mpp" | grep -Fx classes.dex
           unzip -Z1 "patches/build/libs/patches-$(grep -E '^version\s*=' gradle.properties | cut -d= -f2 | xargs).mpp" | grep -Fx extensions/coloros17-gboard.mpe
+          unzip -Z1 "patches/build/libs/patches-$(grep -E '^version\s*=' gradle.properties | cut -d= -f2 | xargs).mpp" | grep -Fx extensions/gboard-patches.rve
 
       - name: Validate release metadata
         id: metadata
